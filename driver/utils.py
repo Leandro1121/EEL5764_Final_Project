@@ -203,17 +203,16 @@ def add_to_csv(path, row):
 def run_command_and_collect(config_path, res_dir, csv_file, log_file, args, run_id):
     cmd = setup_command(config_path, res_dir, args)
 
-    with csv_lock:
-        if debug:
-            print(f"Running: {run_id}", shlex.join(cmd))
+    if debug:
+        print(f"Running: {run_id}", shlex.join(cmd))
 
-        parent = os.path.dirname(log_file)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
+    parent = os.path.dirname(log_file)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
 
-        parent = os.path.dirname(csv_file)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
+    parent = os.path.dirname(csv_file)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
 
     with open(log_file, "w") as log:
         rc = subprocess.run(cmd, cwd=GEM5_DIR, stdout=log,

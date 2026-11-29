@@ -184,8 +184,7 @@ with chdir(gem5_dir):
 
         update_to_adaptive()
         ADAPTIVE_LATENCIES = ["50ns", "100ns", "200ns"]
-        # ADAPTIVE_WORKLOADS = ["phases", "gather", "branch"]
-        ADAPTIVE_WORKLOADS = ["gather", "branch"]
+        ADAPTIVE_WORKLOADS = ["phases", "gather", "branch"]
 
         for workload in ADAPTIVE_WORKLOADS:
             workload_path = program_dict[workload]

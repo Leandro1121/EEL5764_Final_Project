@@ -17,6 +17,7 @@ set(TEST_PROGRAMS
   chase
   gather
   scatter
+  phases
 )
 
 foreach(prog IN LISTS TEST_PROGRAMS)

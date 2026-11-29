@@ -73,7 +73,11 @@ uint64_t test(const int K, long iters)
 
     uint64_t s = 0;
     for (int j = 0; j < K; j++)
+    {
         s += p[j];
+        chain_pos[j] = p[j];
+    }
+        
     return s;
 }
 
