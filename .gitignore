@@ -221,4 +221,5 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-**/results 
+**/results/log_results
+**/results/sim_results
