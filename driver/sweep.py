@@ -3,14 +3,15 @@ import re, shutil
 import subprocess
 from contextlib import chdir
 
-from utils import schedule_jobs
+from utils import schedule_jobs, update_to_adaptive
+from results import knees, balanced_args
 
 # ======== Modify Code below ============ #  
 
 # Select which set of sweeps get done 
-rob_sweeps = False
-structure_sweeps = True
-adaptive_policy_sweeps = True
+rob_sweeps = True
+structure_sweeps = False
+adaptive_policy_sweeps = False
 
 # This is meant to be the base repo path. When running with vs code vs command line this can change
 base_dir = os.path.join(os.getcwd(), "../") #=> "../"
@@ -93,10 +94,11 @@ jobs = []
 with chdir(gem5_dir):
 
     # Primary Sweep ROB Question 1
+    csv_file_name = "rob_sweeps"
+    csv_rob_file = os.path.join(csv_results_dir, f"{csv_file_name}.csv")
     if rob_sweeps:
-        csv_file_name = "rob_sweeps"
         log_dir_path = os.path.join(log_results_dir, "q1")
-        new_args = args_dict
+        new_args = dict(args_dict)
         # Fixed settings, Make queues very large to test ROB only
         new_args["--iq"] = "1024"
         new_args["--lq"] = "512"
@@ -119,14 +121,17 @@ with chdir(gem5_dir):
                         sim_unique_results_dir = os.path.join(sim_results_dir, log_name)
                         
                         # Run command 
-                        csv_file = os.path.join(csv_results_dir, f"{csv_file_name}.csv")
                         log_file = os.path.join(log_dir_path, f"{log_dir_path}/{log_name}.log")
 
-                        jobs.append([config_dict["se_modified.py"], sim_unique_results_dir, csv_file, log_file, dict(new_args)])
+                        jobs.append([config_dict["se_modified.py"], sim_unique_results_dir, csv_rob_file, log_file, dict(new_args)])
+    else:
+        print("ROB Sweep jobs not scheduled")
 
     # Structure Sweeps Question 2
+    csv_file_name = "structure_sweeps"
+    csv_struct_file = os.path.join(csv_results_dir, f"{csv_file_name}.csv")
     if structure_sweeps:
-        csv_file_name = "structure_sweeps"
+        
         log_dir_path = os.path.join(log_results_dir, "q2")
 
         SWEEPS = {
@@ -134,7 +139,7 @@ with chdir(gem5_dir):
             "--lq":       [16, 24, 36, 48, 72],
             "--iq":       [16, 32, 48, 64, 97],
             "--regs":     [64, 96, 128, 160, 256],
-            "--l1_mshrs": [4, 8, 16, 32],
+            "--l1-mshrs": [4, 8, 16, 32],
         }
 
         STRUCT_TARGETS = {
@@ -163,14 +168,86 @@ with chdir(gem5_dir):
                         sim_unique_results_dir = os.path.join(sim_results_dir, log_name)
                         
                         # Run command 
-                        csv_file = os.path.join(csv_results_dir, f"{csv_file_name}.csv")
                         log_file = os.path.join(log_dir_path, f"{log_dir_path}/{log_name}.log")
 
-                        jobs.append([config_dict["se_modified.py"], sim_unique_results_dir, csv_file, log_file, dict(new_args)])
-            break       
+                        jobs.append([config_dict["se_modified.py"], sim_unique_results_dir, csv_struct_file, log_file, dict(new_args)])
+    else:
+        print("Structure sweep jobs not scheduled")     
 
+    # Adaptive Policy Sweeps Question 3
     if adaptive_policy_sweeps:
-        print("No sweeps for now")
+        csv_file_name = "adaptive_sweeps"
+        log_dir_path = os.path.join(log_results_dir, "q3")
+
+        rob_k = knees(csv_rob_file, "rob")
+        struct_k = {s: knees(csv_struct_file, s) for s in ["sq", "lq", "iq", "regs"]}
+
+        update_to_adaptive()
+        ADAPTIVE_LATENCIES = ["50ns", "100ns", "200ns"]
+        # ADAPTIVE_WORKLOADS = ["phases", "gather", "branch"]
+        ADAPTIVE_WORKLOADS = ["gather", "branch"]
+
+        for workload in ADAPTIVE_WORKLOADS:
+            workload_path = program_dict[workload]
+            for memlat in ADAPTIVE_LATENCIES:
+                for iters in [1, 200000]:
+                    base_opts = f"-mb 16 -fill 2 -iters {iters} -k 8"
+
+                    # Best Fixed (ROB at kneww, other structure at default)
+                    new_args = dict(args_dict)
+                    new_args["--rob"] = str(rob_k)
+                    new_args["--memlat"] = f"{mem_lat}ns"
+                    new_args["--cmd"] = workload_path
+                    new_args["--options"] = base_opts
+
+                    # Log file name 
+                    log_name = f"{workload}_fixed_best_{memlat}_it{iters}"
+                    sim_unique_results_dir = os.path.join(sim_results_dir, log_name)
+                    
+                    # Run command 
+                    csv_file = os.path.join(csv_results_dir, f"{csv_file_name}.csv")
+                    log_file = os.path.join(log_dir_path, f"{log_dir_path}/{log_name}.log")
+
+                    jobs.append([config_dict["se_modified.py"], sim_unique_results_dir, csv_file, log_file, dict(new_args)])
+
+                    # Best Balanced 
+                    rob_b, bal = balanced_for(workload, memlat)
+                    new_args = dict(args_dict)
+                    args.update(bal)
+                    new_args["--rob"] = str(rob_b)
+                    new_args["--memlat"] = f"{mem_lat}ns"
+                    new_args["--cmd"] = workload_path
+                    new_args["--options"] = base_opts
+
+                    # Log file name 
+                    log_name = f"{workload}_fixed_balanced_{memlat}_it{iters}"
+                    sim_unique_results_dir = os.path.join(sim_results_dir, log_name)
+                    
+                    # Run command 
+                    csv_file = os.path.join(csv_results_dir, f"{csv_file_name}.csv")
+                    log_file = os.path.join(log_dir_path, f"{log_dir_path}/{log_name}.log")
+
+                    jobs.append([config_dict["se_modified.py"], sim_unique_results_dir, csv_file, log_file, dict(new_args)])
+
+                    # Adaptive Policy Run 
+                    new_args = dict(args_dict)
+                    new_args["--memlat"] = f"{mem_lat}ns"
+                    new_args["--cmd"] = workload_path
+                    new_args["--options"] = base_opts
+
+                    # Log file name 
+                    log_name = f"{workload}_adaptive_{memlat}_it{iters}"
+                    sim_unique_results_dir = os.path.join(sim_results_dir, log_name)
+                    
+                    # Run command 
+                    csv_file = os.path.join(csv_results_dir, f"{csv_file_name}.csv")
+                    log_file = os.path.join(log_dir_path, f"{log_dir_path}/{log_name}.log")
+
+                    # TODO Adaptive policy not ready yet
+                    # jobs.append([config_dict["adaptive_config.py"], sim_unique_results_dir, csv_file, log_file, dict(new_args)])
+    else:
+        print("Adaptive policy sweep jobs not scheduled")
+
 
     schedule_jobs(jobs)
 

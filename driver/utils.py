@@ -7,13 +7,24 @@ import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import pandas as pd
+
 MAX_JOBS = max(1, len(os.sched_getaffinity(0)) // 2)
 
 debug = True
-KEEP_RUN_DIRS = True     # set True until you've checked one run by hand
+KEEP_RUN_DIRS = False     # set True until you've checked one run by hand
+isAdaptive = False
 
 GEM5_DIR = os.environ.get("GEM5", os.path.expanduser("~/gem5"))
 GEM5_BIN = os.path.join(GEM5_DIR, "build/RISCV/gem5.opt")
+
+FLOAT_KEYS = {
+    "hostSeconds", 
+    "avg_active_rob", 
+    "avg_active_iq",
+    "avg_active_lq",
+    "avg_active_sq"
+}
 
 # stats.txt key -> regex
 KEEP = {
@@ -117,7 +128,7 @@ def process_stats(res_dir):
         m = re.search(pattern, text, re.MULTILINE)
         if not m:
             row[key] = None
-        elif key == "hostSeconds":
+        elif key in FLOAT_KEYS:
             row[key] = float(m.group(1))
         else:
             row[key] = int(m.group(1))
@@ -145,7 +156,6 @@ def identity_fields(res_dir, args):
     workload = os.path.basename(args["--cmd"])
     iters = int(opts["iters"])
     row = blank_row()
-    row["run_id"] = f"{workload}_rob{args['--rob']}_{args['--memlat']}_it{opts['iters']}"
     row["workload"] = workload
     row["chase_k"] = opts.get("k", "") if workload == "chase" else ""
     row["mb"] = opts.get("mb", "")
@@ -157,8 +167,9 @@ def identity_fields(res_dir, args):
     return row
 
 
-def setup_rows_for_csv(res_dir, args, config_row, stats_row):
+def setup_rows_for_csv(res_dir, args, config_row, stats_row, run_id):
     row = identity_fields(res_dir, args)
+    row["run_id"] = run_id
 
     # Applied config values
     for col in CONFIG_KEYS:
@@ -209,12 +220,13 @@ def run_command_and_collect(config_path, res_dir, csv_file, log_file, args, run_
                             stderr=subprocess.STDOUT).returncode
 
     if rc != 0:
-        row = identity_fields(res_dir, args)
+        row = identity_fields(res_dir, args, run_id)
         row["status"] = "failed"
     else:
         row = setup_rows_for_csv(res_dir, args,
                                  process_config_ini(res_dir),
-                                 process_stats(res_dir))
+                                 process_stats(res_dir),
+                                 run_id)
     
     add_to_csv(csv_file, row)
 
@@ -237,3 +249,42 @@ def schedule_jobs(jobs):
                 print(f"done {run_id}: {row['status']}")
             except Exception as e:
                 print(f"crashed {run_id}: {e}")
+
+# These are the adaptive policy modifications 
+def update_to_adaptive():
+    COLUMNS = [
+        # Identity
+        "run_id", "workload", "chase_k", "mb", "fill", "iters", "role",
+        # Swept parameters (requested)
+        "rob", "iq", "lq", "sq", "regs", "l1_mshrs", "l2_mshrs", "memlat",
+        # Config applied (from config.ini)
+        "cfg_rob", "cfg_iq", "cfg_lq", "cfg_sq", "cfg_regs",
+        "cfg_l1_mshrs", "cfg_l2_mshrs", "cfg_memlat",
+        # Raw counters (from stats.txt)
+        "simInsts", "numCycles", "loads", "stores", "branch_mispred",
+        "l1d_misses", "l1d_no_mshrs", "l2_misses",
+        "rob_full", "iq_full", "lq_full", "sq_full",
+        # Adaptive policy (blank for fixed-size arms)
+        "policy", "policy_variant", "level_changes", "intervals_above_ideal",
+        "avg_active_rob", "avg_active_iq", "avg_active_lq", "avg_active_sq",
+        # Status
+        "status", "host_seconds",
+    ] 
+
+    KEEP.update({
+        "level_changes":    r"^system\.cpu\.adaptive\.levelChanges\s+(\d+)",
+        "intervals_above":  r"^system\.cpu\.adaptive\.intervalsAboveIdeal\s+(\d+)",
+        "avg_active_rob":   r"^system\.cpu\.adaptive\.avgActiveROB\s+([\d.]+)",
+        "avg_active_iq":    r"^system\.cpu\.adaptive\.avgActiveIQ\s+([\d.]+)",
+        "avg_active_lq":    r"^system\.cpu\.adaptive\.avgActiveLQ\s+([\d.]+)",
+        "avg_active_sq":    r"^system\.cpu\.adaptive\.avgActiveSQ\s+([\d.]+)",
+    })
+
+    STAT_TO_COL.update({
+        "level_changes": "level_changes",
+        "intervals_above": "intervals_above_ideal",
+        "avg_active_rob": "avg_active_rob",
+        "avg_active_iq": "avg_active_iq",
+        "avg_active_lq": "avg_active_lq",
+        "avg_active_sq": "avg_active_sq",
+    })
