@@ -130,16 +130,25 @@ with chdir(gem5_dir):
         log_dir_path = os.path.join(log_results_dir, "q2")
 
         SWEEPS = {
-            "--sq":       [8],#, 16, 24, 32, 56],
-            # "--lq":       [16, 24, 36, 48, 72],
-            # "--iq":       [16, 32, 48, 64, 97],
-            # "--regs":     [64, 96, 128, 160, 256],
-            # "--l1_mshrs": [4, 8, 16, 32],
+            "--sq":       [8, 16, 24, 32, 56],
+            "--lq":       [16, 24, 36, 48, 72],
+            "--iq":       [16, 32, 48, 64, 97],
+            "--regs":     [64, 96, 128, 160, 256],
+            "--l1_mshrs": [4, 8, 16, 32],
         }
 
-        for key, workload_path in program_dict.items(): 
-            for sweep, values in SWEEPS.items():
-                short = sweep.removeprefix("--").replace("-", "_")
+        STRUCT_TARGETS = {
+            "--sq":       ["scatter", "gather"],
+            "--lq":       ["gather", "branch", "chase"],
+            "--iq":       ["gather", "branch", "chase"],
+            "--regs":     ["gather", "branch", "chase"],
+            "--l1-mshrs": ["gather", "chase"],
+        }
+
+        for sweep, values in SWEEPS.items():
+            short = sweep.removeprefix("--").replace("-", "_")
+            for workload_name in STRUCT_TARGETS[sweep]:
+                workload_path = program_dict[workload_name]
                 for value in values:
                     for iters in [1, 200000]: # Baseline Run to remove setup then real data
                         new_args = dict(args_dict)
@@ -150,7 +159,7 @@ with chdir(gem5_dir):
 
                         # Log file name 
                         workload = os.path.basename(workload_path)
-                        log_name = f"{workload}_{shortt}{value}_it{iters}"
+                        log_name = f"{workload}_{short}{value}_it{iters}"
                         sim_unique_results_dir = os.path.join(sim_results_dir, log_name)
                         
                         # Run command 
@@ -158,7 +167,7 @@ with chdir(gem5_dir):
                         log_file = os.path.join(log_dir_path, f"{log_dir_path}/{log_name}.log")
 
                         jobs.append([config_dict["se_modified.py"], sim_unique_results_dir, csv_file, log_file, dict(new_args)])
-        break       
+            break       
 
     if adaptive_policy_sweeps:
         print("No sweeps for now")

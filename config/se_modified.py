@@ -201,6 +201,8 @@ CPUClass.LQEntries = args.lq
 CPUClass.SQEntries = args.sq
 CPUClass.numPhysIntRegs = args.regs
 CPUClass.numPhysFloatRegs = args.regs
+CPUClass.backComSize = 10
+CPUClass.forwardComSize = 10
 # --- end patch ---
 
 # Check -- do not allow SMT with multiple CPUs

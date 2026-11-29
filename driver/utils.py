@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 MAX_JOBS = max(1, len(os.sched_getaffinity(0)) // 2)
 
 debug = True
-KEEP_RUN_DIRS = False      # set True until you've checked one run by hand
+KEEP_RUN_DIRS = True     # set True until you've checked one run by hand
 
 GEM5_DIR = os.environ.get("GEM5", os.path.expanduser("~/gem5"))
 GEM5_BIN = os.path.join(GEM5_DIR, "build/RISCV/gem5.opt")
