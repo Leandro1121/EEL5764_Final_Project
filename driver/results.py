@@ -9,8 +9,8 @@ STRUCT_FLAGS = {"rob": "--rob", "sq": "--sq", "lq": "--lq",
 
 # Parses run_ids like "gather_sq8_it200000" from the structure sweeps
 STRUCT_RUN_RE = re.compile(
-    r"^(?P<workload>\w+?)_(?P<struct>sq|lq|iq|regs|l1_mshrs)"
-    r"(?P<size>\d+)_it(?P<iters>\d+)$"
+    r"^(?P<workload>[a-z]+)_(?P<struct>sq|lq|iq|regs|l1_mshrs)(?P<size>\d+)"
+    r"(?:_\d+ns)?_it\d+$"
 )
 
 # Every column that identifies one simulated configuration, except the sweep point
@@ -39,19 +39,14 @@ def kernel_ipc(df, key):
     return j.reset_index()
 
 def sweep_table(csv_path, sweep):
-    """
-    One row per sweep point with kernel IPC, for any sweep.
-      sweep = "rob"      -> size comes from the rob column
-      sweep = "sq"/...   -> size is parsed from run_id (structure sweeps)
-    Adds columns: workload, memlat, struct, size, kernel_ipc.
-    """
-    df = load_ok(csv_path)
+    df = load_ok(csv_path).reset_index(drop=True)
 
     if sweep == "rob":
         df["struct"] = "rob"
         df["size"] = df["rob"].astype(int)
     else:
-        parsed = df["run_id"].str.extract(STRUCT_RUN_RE)
+        # Only take struct and size: workload and iters already exist as columns
+        parsed = df["run_id"].str.extract(STRUCT_RUN_RE)[["struct", "size"]]
         df = pd.concat([df, parsed], axis=1).dropna(subset=["struct"])
         df = df[df["struct"] == sweep].copy()
         df["size"] = df["size"].astype(int)
@@ -99,11 +94,18 @@ def balanced_args(rob_knee, struct_knees_for_point):
         args[flag] = str(value)
     return args
 
-def balanced_for(workload, memlat):
+def balanced_for(workload, memlat, rob_k: dict, struct_k: dict):
     rob = rob_k.set_index(["workload", "memlat"]).loc[(workload, memlat), "knee"]
     point = {s: struct_k[s].set_index(["workload", "memlat"]).loc[(workload, memlat), "knee"]
              for s in struct_k}
     return rob, balanced_args(rob, point)
+
+def knee_for(knee_df, workload, memlat):
+    m = knee_df[(knee_df["workload"] == workload) & (knee_df["memlat"] == memlat)]
+    if m.empty:
+        have = sorted(set(zip(knee_df["workload"], knee_df["memlat"])))
+        raise LookupError(f"No knee for {workload} at {memlat}. Have: {have}")
+    return int(m.iloc[0]["knee"])
 
 # def compare_adaptive(csv_path, ipc_tol=TOL):
 #     """Adaptive vs best-fixed verdict per workload, latency and variant."""

@@ -170,7 +170,7 @@ int main(int argc, char **argv) {
     // Defaults
     size_t mb = 16;
     long iters = 2000000;
-    long phase = 200000;
+    long phase = 20000;
 
     // Collect Args
     for (int i = 1; i < argc - 1; i++)

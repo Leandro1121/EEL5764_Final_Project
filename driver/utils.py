@@ -41,6 +41,12 @@ KEEP = {
     "stores":         r"^system\.cpu\.commitStats0\.numStoreInsts\s+(\d+)",
     "branch_mispred": r"^system\.cpu\.commit\.branchMispredicts\s+(\d+)",
     "hostSeconds":    r"^hostSeconds\s+([\d.]+)",
+    "level_changes":    r"^system\.cpu\.adaptive\.levelChanges\s+(\d+)",
+    "intervals_above":  r"^system\.cpu\.adaptive\.intervalsAboveIdeal\s+(\d+)",
+    "avg_active_rob":   r"^system\.cpu\.adaptive\.avgActiveROB\s+([\d.]+)",
+    "avg_active_iq":    r"^system\.cpu\.adaptive\.avgActiveIQ\s+([\d.]+)",
+    "avg_active_lq":    r"^system\.cpu\.adaptive\.avgActiveLQ\s+([\d.]+)",
+    "avg_active_sq":    r"^system\.cpu\.adaptive\.avgActiveSQ\s+([\d.]+)",
 }
 
 # stats key -> CSV column
@@ -51,6 +57,9 @@ STAT_TO_COL = {
     "l1d_no_mshrs": "l1d_no_mshrs", "l1d_misses": "l1d_misses",
     "l2_misses": "l2_misses", "loads": "loads", "stores": "stores",
     "branch_mispred": "branch_mispred", "hostSeconds": "host_seconds",
+    "level_changes": "level_changes", "intervals_above": "intervals_above_ideal",
+    "avg_active_rob": "avg_active_rob", "avg_active_iq": "avg_active_iq",
+    "avg_active_lq": "avg_active_lq", "avg_active_sq": "avg_active_sq",
 }
 
 # Missing *FullEvents lines mean the event never fired, so record 0
@@ -96,6 +105,9 @@ COLUMNS = [
     "simInsts", "numCycles", "loads", "stores", "branch_mispred",
     "l1d_misses", "l1d_no_mshrs", "l2_misses",
     "rob_full", "iq_full", "lq_full", "sq_full",
+    # Adaptive policy (blank for fixed-size arms)
+    "policy", "policy_variant", "level_changes", "intervals_above_ideal",
+    "avg_active_rob", "avg_active_iq", "avg_active_lq", "avg_active_sq",
     # Status
     "status", "host_seconds",
 ]
@@ -219,7 +231,7 @@ def run_command_and_collect(config_path, res_dir, csv_file, log_file, args, run_
                             stderr=subprocess.STDOUT).returncode
 
     if rc != 0:
-        row = identity_fields(res_dir, args, run_id)
+        row = identity_fields(res_dir, args)
         row["status"] = "failed"
     else:
         row = setup_rows_for_csv(res_dir, args,
@@ -248,42 +260,3 @@ def schedule_jobs(jobs):
                 print(f"done {run_id}: {row['status']}")
             except Exception as e:
                 print(f"crashed {run_id}: {e}")
-
-# These are the adaptive policy modifications 
-def update_to_adaptive():
-    COLUMNS = [
-        # Identity
-        "run_id", "workload", "chase_k", "mb", "fill", "iters", "role",
-        # Swept parameters (requested)
-        "rob", "iq", "lq", "sq", "regs", "l1_mshrs", "l2_mshrs", "memlat",
-        # Config applied (from config.ini)
-        "cfg_rob", "cfg_iq", "cfg_lq", "cfg_sq", "cfg_regs",
-        "cfg_l1_mshrs", "cfg_l2_mshrs", "cfg_memlat",
-        # Raw counters (from stats.txt)
-        "simInsts", "numCycles", "loads", "stores", "branch_mispred",
-        "l1d_misses", "l1d_no_mshrs", "l2_misses",
-        "rob_full", "iq_full", "lq_full", "sq_full",
-        # Adaptive policy (blank for fixed-size arms)
-        "policy", "policy_variant", "level_changes", "intervals_above_ideal",
-        "avg_active_rob", "avg_active_iq", "avg_active_lq", "avg_active_sq",
-        # Status
-        "status", "host_seconds",
-    ] 
-
-    KEEP.update({
-        "level_changes":    r"^system\.cpu\.adaptive\.levelChanges\s+(\d+)",
-        "intervals_above":  r"^system\.cpu\.adaptive\.intervalsAboveIdeal\s+(\d+)",
-        "avg_active_rob":   r"^system\.cpu\.adaptive\.avgActiveROB\s+([\d.]+)",
-        "avg_active_iq":    r"^system\.cpu\.adaptive\.avgActiveIQ\s+([\d.]+)",
-        "avg_active_lq":    r"^system\.cpu\.adaptive\.avgActiveLQ\s+([\d.]+)",
-        "avg_active_sq":    r"^system\.cpu\.adaptive\.avgActiveSQ\s+([\d.]+)",
-    })
-
-    STAT_TO_COL.update({
-        "level_changes": "level_changes",
-        "intervals_above": "intervals_above_ideal",
-        "avg_active_rob": "avg_active_rob",
-        "avg_active_iq": "avg_active_iq",
-        "avg_active_lq": "avg_active_lq",
-        "avg_active_sq": "avg_active_sq",
-    })
