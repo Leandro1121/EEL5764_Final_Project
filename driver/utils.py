@@ -4,6 +4,10 @@ import re
 import shlex
 import shutil
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+MAX_JOBS = max(1, len(os.sched_getaffinity(0)) // 2)
 
 debug = True
 KEEP_RUN_DIRS = False      # set True until you've checked one run by hand
@@ -173,28 +177,32 @@ def setup_rows_for_csv(res_dir, args, config_row, stats_row):
     row["status"] = "config_mismatch" if mismatch else "ok"
     return row
 
+csv_lock = threading.Lock()
 
 def add_to_csv(path, row):
-    new = not os.path.exists(path)
-    with open(path, "a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=COLUMNS, restval="")
-        if new:
-            w.writeheader()
-        w.writerow(row)
+    with csv_lock:
+        new = not os.path.exists(path)
+        with open(path, "a", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=COLUMNS, restval="")
+            if new:
+                w.writeheader()
+            w.writerow(row)
 
 
-def run_command_and_collect(config_path, res_dir, csv_file, log_file, args):
+def run_command_and_collect(config_path, res_dir, csv_file, log_file, args, run_id):
     cmd = setup_command(config_path, res_dir, args)
-    if debug:
-        print("Running:", shlex.join(cmd))
 
-    parent = os.path.dirname(log_file)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
+    with csv_lock:
+        if debug:
+            print(f"Running: {run_id}", shlex.join(cmd))
 
-    parent = os.path.dirname(csv_file)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
+        parent = os.path.dirname(log_file)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+
+        parent = os.path.dirname(csv_file)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
 
     with open(log_file, "w") as log:
         rc = subprocess.run(cmd, cwd=GEM5_DIR, stdout=log,
@@ -213,3 +221,19 @@ def run_command_and_collect(config_path, res_dir, csv_file, log_file, args):
     if not KEEP_RUN_DIRS:
         shutil.rmtree(res_dir, ignore_errors=True)
     return row
+
+def run_job(job):
+    config_path, res_dir, csv_path, log_path, args = job
+    run_id = os.path.basename(res_dir)
+    return run_command_and_collect(config_path, res_dir, csv_path, log_path, args, run_id)
+
+def schedule_jobs(jobs):
+    with ThreadPoolExecutor(max_workers=MAX_JOBS) as ex:
+        futures = {ex.submit(run_job, job): os.path.basename(job[1]) for job in jobs}
+        for fut in as_completed(futures):
+            run_id = futures[fut]
+            try:
+                row = fut.result()
+                print(f"done {run_id}: {row['status']}")
+            except Exception as e:
+                print(f"crashed {run_id}: {e}")
